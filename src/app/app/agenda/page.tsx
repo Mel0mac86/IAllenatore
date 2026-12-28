@@ -6,7 +6,7 @@ import { ActionForm, RowButton } from "@/components/form";
 import { Empty, Field, PageHead } from "@/components/ui";
 import { getDb } from "@/db";
 import { appointments, clients } from "@/db/schema";
-import { requireTrainer } from "@/lib/auth";
+import { followedBy, requireTrainer } from "@/lib/auth";
 import { addDays, fmtDay, fmtTime, fmtWeekday, fromRomeLocal, isDay, mondayOf, romeDay, today } from "@/lib/dates";
 
 export const metadata: Metadata = { title: "Agenda" };
@@ -19,7 +19,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   const [list, people] = await Promise.all([
     db.select({ a: appointments, name: clients.name }).from(appointments).innerJoin(clients, eq(clients.id, appointments.clientId))
       .where(and(eq(appointments.trainerId, t.id), gte(appointments.startsAt, fromRomeLocal(`${start}T00:00`)), lt(appointments.startsAt, fromRomeLocal(`${addDays(start, 7)}T00:00`)))).orderBy(asc(appointments.startsAt)),
-    db.select({ id: clients.id, name: clients.name }).from(clients).where(and(eq(clients.trainerId, t.id), eq(clients.archived, false))).orderBy(asc(clients.name)),
+    db.select({ id: clients.id, name: clients.name }).from(clients).where(followedBy(t.id)).orderBy(asc(clients.name)),
   ]);
   const week = (n: number) => `/app/agenda?settimana=${addDays(start, n)}`;
   return (

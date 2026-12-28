@@ -55,23 +55,28 @@ export async function requireActiveTrainer() {
   return t;
 }
 
-/** Il cliente collegato all'utente. Uno archiviato non accede più al portale. */
+/** `client` è il percorso attivo; `request` la richiesta a un trainer in attesa o rifiutata. */
 export const requireClient = cache(async () => {
   const user = await currentUser();
   if (!user) redirect("/login");
   if (user.role !== "client") redirect("/app");
-  const [client] = await (await getDb()).select().from(clients)
-    .where(and(eq(clients.userId, user.id), eq(clients.archived, false))).orderBy(clients.createdAt).limit(1);
-  return { user, client: client ?? null };
+  const rows = await (await getDb()).select().from(clients)
+    .where(and(eq(clients.userId, user.id), eq(clients.archived, false))).orderBy(clients.createdAt);
+  return { user, client: rows.find((c) => c.link === "active") ?? null, request: rows.find((c) => c.link !== "active") ?? null };
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (s: unknown): s is string => typeof s === "string" && UUID.test(s);
 
+/** I clienti che il trainer segue adesso: esclude archiviati e richieste non accettate. */
+export const followedBy = (trainerId: string) =>
+  and(eq(clients.trainerId, trainerId), eq(clients.archived, false), eq(clients.link, "active"));
+
 /** Ogni accesso a un cliente passa da qui: quello di un altro trainer risulta inesistente. */
 export async function ownedClient(trainerId: string, id: unknown) {
   if (!isUuid(id)) notFound();
-  const [c] = await (await getDb()).select().from(clients).where(and(eq(clients.id, id), eq(clients.trainerId, trainerId)));
+  const [c] = await (await getDb()).select().from(clients)
+    .where(and(eq(clients.id, id), eq(clients.trainerId, trainerId), eq(clients.link, "active")));
   if (!c) notFound();
   return c;
 }

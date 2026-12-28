@@ -16,3 +16,7 @@ export async function verifyPassword(pw: string, stored: string) {
 }
 export const newToken = () => randomBytes(32).toString("base64url");
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+
+const CODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/** Codice trainer di 8 caratteri, senza lettere e cifre che si confondono. */
+export const newCode = () => Array.from(randomBytes(8), (b) => CODE[b % 32]).join("");

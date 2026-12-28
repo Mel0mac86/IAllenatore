@@ -12,7 +12,7 @@ export default function Page() {
         <Field label="Email"><input className="input" name="email" type="email" autoComplete="email" required /></Field>
         <Field label="Password"><input className="input" name="password" type="password" autoComplete="current-password" required /></Field>
       </ActionForm>
-      <p className="flex flex-wrap gap-x-5"><Link className="btn-text" href="/password-dimenticata">Password dimenticata</Link><Link className="btn-text" href="/registrati">Crea un account trainer</Link></p>
+      <p className="flex flex-wrap gap-x-5"><Link className="btn-text" href="/password-dimenticata">Password dimenticata</Link><Link className="btn-text" href="/registrati">Crea un account</Link></p>
     </AuthPage>
   );
 }

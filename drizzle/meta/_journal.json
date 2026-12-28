@@ -8,6 +8,13 @@
       "when": 1798477253885,
       "tag": "0000_iniziale",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798478243679,
+      "tag": "0001_profili_chat_live",
+      "breakpoints": true
     }
   ]
 }

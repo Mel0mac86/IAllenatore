@@ -70,3 +70,8 @@ export function normalizeDraft(raw: z.infer<typeof aiProgramSchema>): ProgramCon
 export function logVolume(entries: LogEntry[]) {
   return entries.reduce((t, e) => t + e.sets.reduce((s, x) => s + x.reps * x.kg, 0), 0);
 }
+
+export const liveRowsSchema = z.record(z.string().max(64), z.array(z.object({
+  reps: z.string().max(8), kg: z.string().max(8), done: z.boolean(),
+})).max(30));
+export type LiveRows = z.infer<typeof liveRowsSchema>;

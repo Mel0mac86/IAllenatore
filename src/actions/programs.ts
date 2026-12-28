@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { aiGenerations, exercises, programs } from "@/db/schema";
+import { aiGenerations, clients, exercises, programs } from "@/db/schema";
 import { aiConfigured, draftProgram } from "@/lib/ai";
 import { isUuid, ownedClient, requireActiveTrainer } from "@/lib/auth";
 import { CATALOG, EQUIPMENT, MUSCLES } from "@/lib/catalog";
 import { firstError, read, required, type FormState } from "@/lib/form";
+import { publish } from "@/lib/live";
 import { programSchema, type ProgramContent } from "@/lib/program";
 
 const payloadSchema = z.object({
@@ -22,15 +23,17 @@ export async function saveProgram(payload: unknown): Promise<{ error: string }> 
   const p = payloadSchema.safeParse(payload);
   if (!p.success) return { error: firstError(p.error) };
   const { id, content } = p.data;
-  const clientId = p.data.clientId ? (await ownedClient(t.id, p.data.clientId)).id : null;
+  const client = p.data.clientId ? await ownedClient(t.id, p.data.clientId) : null;
+  const clientId = client?.id ?? null;
   const db = await getDb();
   const values = { ...content, clientId, updatedAt: new Date() };
   const [row] = id
     ? await db.update(programs).set(values).where(and(eq(programs.id, id), eq(programs.trainerId, t.id))).returning({ id: programs.id })
     : await db.insert(programs).values({ ...values, trainerId: t.id }).returning({ id: programs.id });
   if (!row) return { error: "Scheda non trovata." };
+  if (client) await publish([client.userId], { type: "data", clientId: client.id });
   revalidatePath("/app", "layout");
-  redirect(clientId ? `/app/clienti/${clientId}` : "/app/schede");
+  redirect(clientId ? `/app/clienti/${clientId}?vista=schede` : "/app/schede");
 }
 
 async function ownedProgram(trainerId: string, id: string) {
@@ -46,6 +49,7 @@ export async function assignProgram(id: string, _: FormState, form: FormData): P
   if (!form.get("clientId")) return { error: "Scegli un cliente." };
   const c = await ownedClient(t.id, form.get("clientId"));
   await (await getDb()).insert(programs).values({ trainerId: t.id, clientId: c.id, title: source.title, notes: source.notes, days: source.days });
+  await publish([c.userId], { type: "data", clientId: c.id });
   revalidatePath("/app", "layout");
   return { ok: `Copia assegnata a ${c.name}.` };
 }
@@ -53,7 +57,12 @@ export async function assignProgram(id: string, _: FormState, form: FormData): P
 export async function setProgramArchived(id: string, archived: boolean) {
   const t = await requireActiveTrainer();
   if (!isUuid(id)) return;
-  await (await getDb()).update(programs).set({ archived: !!archived }).where(and(eq(programs.id, id), eq(programs.trainerId, t.id)));
+  const db = await getDb();
+  const [p] = await db.update(programs).set({ archived: !!archived }).where(and(eq(programs.id, id), eq(programs.trainerId, t.id))).returning();
+  if (p?.clientId) {
+    const [c] = await db.select({ userId: clients.userId }).from(clients).where(eq(clients.id, p.clientId));
+    await publish([c.userId], { type: "data", clientId: p.clientId });
+  }
   revalidatePath("/app", "layout");
 }
 

@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     <>
       <PageHead title="Abbonamento" sub={paid ? `Piano ${t.access.name}${end ? `, ${cancelAtPeriodEnd ? "termina" : "si rinnova"} il ${fmtDay(end)}` : ""}` : t.access.canWrite ? `Prova gratuita fino al ${fmtDay(t.trainer.trialEndsAt)}` : "Prova terminata"} />
       {(await searchParams).esito === "ok" && !paid && <p role="status" className="card">Pagamento ricevuto. L&apos;attivazione arriva di solito in pochi secondi: ricarica la pagina.</p>}
-      {subscriptionStatus === "past_due" && <p className="rounded-md border-l-4 border-red bg-white p-4">L&apos;ultimo addebito non è riuscito. Aggiorna il metodo di pagamento per non perdere l&apos;accesso.</p>}
+      {subscriptionStatus === "past_due" && <p className="notice border-l-red">L&apos;ultimo addebito non è riuscito. Aggiorna il metodo di pagamento per non perdere l&apos;accesso.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         {(Object.keys(PLANS) as PlanId[]).map((id) => {
           const p = PLANS[id];

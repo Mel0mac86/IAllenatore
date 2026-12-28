@@ -25,7 +25,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   const db = await getDb();
   await db.delete(trainers);
-  await db.insert(trainers).values({ userId: id, trialEndsAt: new Date(), stripeCustomerId: "cus_1" });
+  await db.insert(trainers).values({ userId: id, code: "TEST2345", trialEndsAt: new Date(), stripeCustomerId: "cus_1" });
 });
 
 it("attiva, cambia e chiude il piano", async () => {

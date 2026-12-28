@@ -5,22 +5,27 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { appointments, clients, measurements, payments, users } from "@/db/schema";
-import { isUuid, ownedClient, rateLimit, requireActiveTrainer, requireTrainer } from "@/lib/auth";
+import { followedBy, isUuid, ownedClient, rateLimit, requireActiveTrainer, requireTrainer } from "@/lib/auth";
 import { hashToken, newToken } from "@/lib/crypto";
 import { addDays, fromRomeLocal, isDay, today } from "@/lib/dates";
 import { appUrl, sendEmail } from "@/lib/email";
 import { emailField, firstError, optionalNumber, read, required, str, type FormState } from "@/lib/form";
+import { publish } from "@/lib/live";
 import { parseEuro } from "@/lib/money";
+import { profileShape } from "@/lib/profile";
 
 const clientSchema = z.object({
   name: required("Inserisci il nome del cliente"),
   email: z.union([z.literal(""), emailField], "Inserisci un'email valida").default(""),
-  phone: str(40), goal: str(300), level: z.enum(["principiante", "intermedio", "avanzato"]), limitations: str(1000), notes: str(3000),
+  ...profileShape, notes: str(3000),
 });
+
+/** Avvisa cliente e trainer che i dati di un cliente sono cambiati. */
+const changed = (c: { id: string; userId: string | null; trainerId: string }) => publish([c.userId, c.trainerId], { type: "data", clientId: c.id });
 
 async function roomForClient(t: Awaited<ReturnType<typeof requireActiveTrainer>>): Promise<string | null> {
   const [{ n }] = await (await getDb()).select({ n: count() }).from(clients)
-    .where(and(eq(clients.trainerId, t.id), eq(clients.archived, false)));
+    .where(followedBy(t.id));
   return n >= t.access.maxClients
     ? `Il piano ${t.access.name} arriva a ${t.access.maxClients} clienti attivi. Archivia un cliente o passa a Pro.` : null;
 }
@@ -43,6 +48,7 @@ export async function updateClient(id: string, _: FormState, form: FormData): Pr
   // Un invito già spedito vale per il vecchio indirizzo: cambiando email decade.
   const invite = p.data.email !== c.email ? { inviteTokenHash: null, inviteExpiresAt: null } : {};
   await (await getDb()).update(clients).set({ ...p.data, ...invite }).where(eq(clients.id, c.id));
+  await changed(c);
   revalidatePath(`/app/clienti/${id}`);
   return { ok: "Dati salvati." };
 }
@@ -55,8 +61,26 @@ export async function setArchived(id: string, archived: boolean, _: FormState): 
     if (full) return { error: full };
   }
   await (await getDb()).update(clients).set({ archived: !!archived }).where(eq(clients.id, c.id));
+  await changed(c);
   revalidatePath("/app", "layout");
   return { ok: archived ? "Cliente archiviato." : "Cliente riattivato." };
+}
+
+/** Risposta del trainer alla richiesta di un cliente che si è registrato da solo. */
+export async function answerRequest(id: string, accept: boolean, _: FormState): Promise<FormState> {
+  const t = await requireActiveTrainer();
+  if (!isUuid(id)) return { error: "Richiesta non trovata." };
+  if (accept) {
+    const full = await roomForClient(t);
+    if (full) return { error: full };
+  }
+  const [c] = await (await getDb()).update(clients).set({ link: accept ? "active" : "rejected" })
+    .where(and(eq(clients.id, id), eq(clients.trainerId, t.id), eq(clients.link, "pending"))).returning();
+  if (!c) return { error: "La richiesta non è più valida." };
+  await changed(c);
+  revalidatePath("/app", "layout");
+  if (accept) redirect(`/app/clienti/${c.id}`);
+  return { ok: "Richiesta rifiutata." };
 }
 
 /** Cancellazione definitiva, sempre possibile anche a prova scaduta (diritto all'oblio). */
@@ -71,6 +95,7 @@ export async function deleteClient(id: string, _: FormState, form: FormData): Pr
       if (n === 0) await tx.delete(users).where(and(eq(users.id, c.userId), eq(users.role, "client")));
     }
   });
+  await changed(c);
   revalidatePath("/app", "layout");
   redirect("/app/clienti");
 }
@@ -102,6 +127,7 @@ export async function addMeasurement(id: string, _: FormState, form: FormData): 
   const p = read(measurementSchema, form);
   if (!p.success) return { error: firstError(p.error) };
   await (await getDb()).insert(measurements).values({ ...p.data, weightKg: p.data.weightKg!, clientId: c.id });
+  await changed(c);
   revalidatePath(`/app/clienti/${id}`);
   return { ok: "Misura registrata." };
 }
@@ -110,6 +136,7 @@ export async function deleteMeasurement(clientId: string, id: string) {
   const t = await requireActiveTrainer();
   const c = await ownedClient(t.id, clientId);
   if (isUuid(id)) await (await getDb()).delete(measurements).where(and(eq(measurements.id, id), eq(measurements.clientId, c.id)));
+  await changed(c);
   revalidatePath(`/app/clienti/${clientId}`);
 }
 
@@ -130,6 +157,7 @@ export async function createAppointments(_: FormState, form: FormData): Promise<
   await (await getDb()).insert(appointments).values(Array.from({ length: weeks }, (_, i) => ({
     trainerId: t.id, clientId: c.id, durationMin, location, startsAt: fromRomeLocal(`${addDays(day, i * 7)}T${time}`),
   })));
+  await changed(c);
   revalidatePath("/app", "layout");
   return { ok: weeks === 1 ? "Seduta aggiunta." : `${weeks} sedute aggiunte.` };
 }
@@ -137,7 +165,9 @@ export async function createAppointments(_: FormState, form: FormData): Promise<
 export async function setAppointmentStatus(id: string, status: "scheduled" | "completed" | "cancelled") {
   const t = await requireActiveTrainer();
   if (!isUuid(id) || !["scheduled", "completed", "cancelled"].includes(status)) return;
-  await (await getDb()).update(appointments).set({ status }).where(and(eq(appointments.id, id), eq(appointments.trainerId, t.id)));
+  const db = await getDb();
+  const [a] = await db.update(appointments).set({ status }).where(and(eq(appointments.id, id), eq(appointments.trainerId, t.id))).returning();
+  if (a) await changed((await db.select().from(clients).where(eq(clients.id, a.clientId)))[0]);
   revalidatePath("/app", "layout");
 }
 

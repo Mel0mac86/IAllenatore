@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte } from "drizzle-orm";
 import Link from "next/link";
+import { LinkStatus } from "@/components/link-status";
 import { Empty, PageHead } from "@/components/ui";
 import { getDb } from "@/db";
 import { appointments, programs, trainers, users, workoutLogs } from "@/db/schema";
@@ -8,7 +9,7 @@ import { fmtDay, fmtTime, fmtWeekday } from "@/lib/dates";
 
 export default async function Page() {
   const { client } = await requireClient();
-  if (!client) return null;
+  if (!client) return <LinkStatus />;
   const db = await getDb();
   const [plans, next, logs, [trainer]] = await Promise.all([
     db.select().from(programs).where(and(eq(programs.clientId, client.id), eq(programs.archived, false))).orderBy(desc(programs.createdAt)),
