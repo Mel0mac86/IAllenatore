@@ -1,5 +1,6 @@
-import { boolean, date, index, integer, jsonb, pgTable, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import type { LogEntry, ProgramDay } from "@/lib/program";
+import { sql } from "drizzle-orm";
+import { boolean, date, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { LiveRows, LogEntry, ProgramDay } from "@/lib/program";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -17,6 +18,12 @@ export const users = pgTable("users", {
 export const trainers = pgTable("trainers", {
   userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   businessName: text("business_name").notNull().default(""),
+  city: text("city").notNull().default(""),
+  bio: text("bio").notNull().default(""),
+  /** Codice che il cliente usa per trovare il suo trainer. */
+  code: text("code").notNull().unique(),
+  /** Vero se il trainer ha scelto di comparire nella ricerca pubblica. */
+  listed: boolean("listed").notNull().default(false),
   trialEndsAt: ts("trial_ends_at").notNull(),
   plan: text("plan", { enum: ["starter", "pro"] }),
   subscriptionStatus: text("subscription_status"),
@@ -58,12 +65,19 @@ export const clients = pgTable("clients", {
   level: text("level", { enum: ["principiante", "intermedio", "avanzato"] }).notNull().default("principiante"),
   limitations: text("limitations").notNull().default(""),
   notes: text("notes").notNull().default(""),
+  birthDate: date("birth_date"),
+  heightCm: integer("height_cm"),
+  weeklyDays: integer("weekly_days"),
+  requestMessage: text("request_message").notNull().default(""),
+  /** pending e rejected nascono solo dalle richieste dei clienti: il trainer non vede il profilo finché non accetta. */
+  link: text("link", { enum: ["active", "pending", "rejected"] }).notNull().default("active"),
   archived: boolean("archived").notNull().default(false),
   inviteTokenHash: text("invite_token_hash").unique(),
   inviteExpiresAt: ts("invite_expires_at"),
   healthConsentAt: ts("health_consent_at"),
   createdAt: createdAt(),
-}, (t) => [index("clients_trainer_idx").on(t.trainerId), index("clients_user_idx").on(t.userId)]);
+}, (t) => [index("clients_trainer_idx").on(t.trainerId), index("clients_user_idx").on(t.userId),
+  uniqueIndex("clients_one_request").on(t.userId).where(sql`link <> 'active'`)]);
 
 export const exercises = pgTable("exercises", {
   id: id(),
@@ -134,3 +148,25 @@ export const aiGenerations = pgTable("ai_generations", {
   trainerId: trainerId(),
   createdAt: createdAt(),
 }, (t) => [index("ai_trainer_idx").on(t.trainerId, t.createdAt)]);
+
+/** Una conversazione per cliente. L'id arriva da chi scrive: un nuovo tentativo non duplica il messaggio. */
+export const messages = pgTable("messages", {
+  id: uuid("id").primaryKey(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  sender: text("sender", { enum: ["trainer", "client"] }).notNull(),
+  body: text("body").notNull(),
+  createdAt: ts("created_at").notNull(),
+  readAt: ts("read_at"),
+}, (t) => [index("messages_client_idx").on(t.clientId, t.createdAt)]);
+
+/** L'allenamento in corso, una riga per cliente. Sparisce quando viene salvato. */
+export const liveWorkouts = pgTable("live_workouts", {
+  clientId: uuid("client_id").primaryKey().references(() => clients.id, { onDelete: "cascade" }),
+  programId: uuid("program_id").notNull().references(() => programs.id, { onDelete: "cascade" }),
+  dayId: text("day_id").notNull(),
+  title: text("title").notNull(),
+  exercises: jsonb("exercises").$type<{ id: string; name: string }[]>().notNull(),
+  rows: jsonb("rows").$type<LiveRows>().notNull(),
+  startedAt: ts("started_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+});

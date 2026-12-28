@@ -14,7 +14,7 @@ export function LogList({ logs, empty }: { logs: (typeof workoutLogs.$inferSelec
             <details className="py-3">
               <summary className="cursor-pointer">
                 <span className="font-semibold">{l.title}</span>{" "}
-                <span className="text-sm text-muted">{[fmtDay(l.performedAt), l.effort && `fatica ${l.effort}/10`, volume > 0 && `${volume.toLocaleString("it-IT")} kg sollevati`].filter(Boolean).join(", ")}</span>
+                <span className="text-sm text-muted">{[fmtDay(l.performedAt), l.effort && `fatica ${l.effort}/10`, volume > 0 && `${volume.toLocaleString("it-IT", { useGrouping: "always" })} kg sollevati`].filter(Boolean).join(", ")}</span>
               </summary>
               <dl className="mt-2 grid gap-1 pl-4 text-sm">
                 {l.entries.map((e, i) => (

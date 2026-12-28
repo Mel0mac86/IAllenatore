@@ -29,11 +29,11 @@ export function ActionForm({ action, children, submit, className = "grid gap-4",
   );
 }
 
-function CopyLink({ link }: { link: string }) {
+export function CopyLink({ link, label = "Link di invito" }: { link: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <span className="mt-2 flex gap-2">
-      <input className="input text-sm" readOnly value={link} aria-label="Link di invito" onFocus={(e) => e.target.select()} />
+      <input className="input text-sm" readOnly value={link} aria-label={label} onFocus={(e) => e.target.select()} />
       <button type="button" className="btn-soft" onClick={async () => { await navigator.clipboard.writeText(link); setCopied(true); }}>
         {copied ? "Copiato" : "Copia"}
       </button>

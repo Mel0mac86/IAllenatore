@@ -1,13 +1,15 @@
 "use server";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, ne } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { clients, passwordResets, sessions, trainers, users } from "@/db/schema";
 import { currentUser, endSession, homeFor, rateLimit, requireTrainer, startSession } from "@/lib/auth";
-import { hashPassword, hashToken, newToken, verifyPassword } from "@/lib/crypto";
+import { hashPassword, hashToken, newCode, newToken, verifyPassword } from "@/lib/crypto";
 import { appUrl, sendEmail } from "@/lib/email";
 import { emailField, firstError, newPassword, read, required, str, type FormState } from "@/lib/form";
+import { publish } from "@/lib/live";
 import { TRIAL_DAYS } from "@/lib/plans";
 
 const TOO_MANY = "Troppi tentativi. Riprova tra 15 minuti.";
@@ -22,19 +24,48 @@ async function checkCredentials(email: string, password: string) {
 }
 
 export async function signup(_: FormState, form: FormData): Promise<FormState> {
-  const p = read(z.object({ name: required("Inserisci il tuo nome"), email: emailField, password: newPassword }), form);
+  const p = read(z.object({ name: required("Inserisci il tuo nome"), email: emailField, password: newPassword, businessName: str(120), city: str(80), listed: z.literal("on").optional() }), form);
   if (!p.success) return { error: firstError(p.error) };
   const passwordHash = await hashPassword(p.data.password);
   const userId = await (await getDb()).transaction(async (tx) => {
     const [u] = await tx.insert(users).values({ role: "trainer", name: p.data.name, email: p.data.email, passwordHash })
       .onConflictDoNothing().returning({ id: users.id });
     if (!u) return null;
-    await tx.insert(trainers).values({ userId: u.id, trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86_400_000) });
+    await tx.insert(trainers).values({
+      userId: u.id, code: newCode(), businessName: p.data.businessName, city: p.data.city, listed: !!p.data.listed,
+      trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86_400_000),
+    });
     return u.id;
   });
   if (!userId) return { error: "Esiste già un account con questa email. Accedi o recupera la password." };
   await startSession(userId);
   redirect("/app");
+}
+
+const HEALTH_CONSENT = "Per usare l'app serve il consenso al trattamento dei dati sulla salute.";
+
+/** Registrazione autonoma del cliente: nasce insieme alla richiesta al trainer scelto. */
+export async function signupClient(_: FormState, form: FormData): Promise<FormState> {
+  const p = read(z.object({
+    trainerId: z.uuid("Scegli il tuo trainer"), name: required("Inserisci il tuo nome"), email: emailField, password: newPassword,
+    message: str(300), consent: z.literal("on", HEALTH_CONSENT),
+  }), form);
+  if (!p.success) return { error: firstError(p.error) };
+  const { trainerId, name, email, message } = p.data;
+  const db = await getDb();
+  const [trainer] = await db.select({ id: trainers.userId }).from(trainers).where(eq(trainers.userId, trainerId));
+  if (!trainer) return { error: "Questo trainer non è più disponibile. Scegline un altro." };
+  const passwordHash = await hashPassword(p.data.password);
+  const userId = await db.transaction(async (tx) => {
+    const [u] = await tx.insert(users).values({ role: "client", name, email, passwordHash }).onConflictDoNothing().returning({ id: users.id });
+    if (!u) return null;
+    await tx.insert(clients).values({ trainerId, userId: u.id, name, email, requestMessage: message, link: "pending", healthConsentAt: new Date() });
+    return u.id;
+  });
+  if (!userId) return { error: "Esiste già un account con questa email. Accedi o recupera la password." };
+  await publish([trainerId], { type: "data" });
+  await startSession(userId);
+  redirect("/portale/profilo?benvenuto=1");
 }
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {
@@ -89,7 +120,7 @@ export async function resetPassword(token: string, _: FormState, form: FormData)
 export async function acceptInvite(token: string, _: FormState, form: FormData): Promise<FormState> {
   const p = read(z.object({
     password: z.string().min(1, "Inserisci la password").max(200),
-    consent: z.literal("on", "Per usare l'app serve il consenso al trattamento dei dati sulla salute."),
+    consent: z.literal("on", HEALTH_CONSENT),
   }), form);
   if (!p.success) return { error: firstError(p.error) };
   const db = await getDb();
@@ -114,8 +145,11 @@ export async function acceptInvite(token: string, _: FormState, form: FormData):
   const linked = await db.update(clients).set({ userId, healthConsentAt: new Date(), inviteTokenHash: null, inviteExpiresAt: null })
     .where(and(valid, eq(clients.id, client.id))).returning({ id: clients.id });
   if (!linked.length) return { error: "L'invito è già stato usato." };
+  // L'invito chiude eventuali richieste rimaste in sospeso.
+  await db.delete(clients).where(and(eq(clients.userId, userId), ne(clients.link, "active")));
+  await publish([client.trainerId], { type: "data", clientId: client.id });
   await startSession(userId);
-  redirect("/portale");
+  redirect("/portale/profilo?benvenuto=1");
 }
 
 export async function changePassword(_: FormState, form: FormData): Promise<FormState> {
@@ -134,10 +168,12 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
 
 export async function saveProfile(_: FormState, form: FormData): Promise<FormState> {
   const t = await requireTrainer();
-  const p = read(z.object({ name: required("Inserisci il tuo nome"), businessName: str(120) }), form);
+  const p = read(z.object({ name: required("Inserisci il tuo nome"), businessName: str(120), city: str(80), bio: str(400), listed: z.literal("on").optional() }), form);
   if (!p.success) return { error: firstError(p.error) };
+  const { name, listed, ...rest } = p.data;
   const db = await getDb();
-  await db.update(users).set({ name: p.data.name }).where(eq(users.id, t.id));
-  await db.update(trainers).set({ businessName: p.data.businessName }).where(eq(trainers.userId, t.id));
+  await db.update(users).set({ name }).where(eq(users.id, t.id));
+  await db.update(trainers).set({ ...rest, listed: !!listed }).where(eq(trainers.userId, t.id));
+  revalidatePath("/app", "layout");
   return { ok: "Profilo salvato." };
 }

@@ -6,7 +6,7 @@ import { ActionForm, RowButton } from "@/components/form";
 import { Empty, PageHead } from "@/components/ui";
 import { getDb } from "@/db";
 import { clients, programs } from "@/db/schema";
-import { requireTrainer } from "@/lib/auth";
+import { followedBy, requireTrainer } from "@/lib/auth";
 import { fmtDay } from "@/lib/dates";
 
 export const metadata: Metadata = { title: "Schede" };
@@ -15,7 +15,7 @@ export default async function Page() {
   const db = await getDb();
   const [list, people] = await Promise.all([
     db.select({ p: programs, client: clients.name }).from(programs).leftJoin(clients, eq(clients.id, programs.clientId)).where(and(eq(programs.trainerId, t.id), eq(programs.archived, false))).orderBy(desc(programs.updatedAt)),
-    db.select({ id: clients.id, name: clients.name }).from(clients).where(and(eq(clients.trainerId, t.id), eq(clients.archived, false))).orderBy(asc(clients.name)),
+    db.select({ id: clients.id, name: clients.name }).from(clients).where(followedBy(t.id)).orderBy(asc(clients.name)),
   ]);
   const models = list.filter((x) => !x.p.clientId), assigned = list.filter((x) => x.p.clientId);
   return (

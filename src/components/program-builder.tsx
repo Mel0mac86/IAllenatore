@@ -46,7 +46,7 @@ export function ProgramBuilder({ id, clientId: initialClient, content, clients, 
       <AiPanel key={clientId ?? "modello"} client={clients.find((c) => c.id === clientId)} ready={ai.ready} left={left}
         hasWork={program.days.some((d) => d.exercises.some((e) => e.name.trim()))}
         onDraft={(c, n) => { setProgram(c); setLeft(n); setDrafted(true); }} />
-      {drafted && <p role="status" className="rounded-md border-l-4 border-yellow bg-white p-4"><strong>Questa è una bozza dell&apos;IA.</strong> Controlla esercizi, volumi e limitazioni del cliente, poi aggiungi i carichi. Il cliente la vede solo dopo il salvataggio.</p>}
+      {drafted && <p role="status" className="notice border-l-yellow"><strong>Questa è una bozza dell&apos;IA.</strong> Controlla esercizi, volumi e limitazioni del cliente, poi aggiungi i carichi. Il cliente la vede solo dopo il salvataggio.</p>}
 
       <datalist id="catalogo">{catalog.map((c) => <option key={c.name} value={c.name} />)}</datalist>
 

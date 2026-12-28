@@ -6,7 +6,7 @@ import { ActionForm, RowButton } from "@/components/form";
 import { Empty, Field, PageHead } from "@/components/ui";
 import { getDb } from "@/db";
 import { clients, payments } from "@/db/schema";
-import { requireTrainer } from "@/lib/auth";
+import { followedBy, requireTrainer } from "@/lib/auth";
 import { fmtDay, today } from "@/lib/dates";
 import { euro } from "@/lib/money";
 
@@ -19,7 +19,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ c
   const [open, paid, people] = await Promise.all([
     base().where(and(eq(payments.trainerId, t.id), isNull(payments.paidOn))).orderBy(asc(payments.dueDate)),
     base().where(and(eq(payments.trainerId, t.id), isNotNull(payments.paidOn))).orderBy(desc(payments.paidOn)).limit(50),
-    db.select({ id: clients.id, name: clients.name }).from(clients).where(and(eq(clients.trainerId, t.id), eq(clients.archived, false))).orderBy(asc(clients.name)),
+    db.select({ id: clients.id, name: clients.name }).from(clients).where(followedBy(t.id)).orderBy(asc(clients.name)),
   ]);
   const now = today();
   const row = ({ p, name }: (typeof open)[number]) => (
