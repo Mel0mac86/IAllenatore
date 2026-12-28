@@ -12,7 +12,8 @@ const config: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           // I link di invito e di recupero contengono un token: non deve uscire nel Referer.
           { key: "Referrer-Policy", value: "same-origin" },
-          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          // Solo online: in locale l'app gira su http.
+          ...(process.env.NODE_ENV === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] : []),
         ],
       },
     ];

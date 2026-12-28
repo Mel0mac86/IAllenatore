@@ -18,6 +18,8 @@ npm run db:seed   # facoltativo: dati demo, da lanciare a server spento
 npm run dev
 ```
 
+Su Mac basta aprire `avvia-mac.command`: installa ciò che serve, avvia l'app su `http://127.0.0.1:3210` e apre il browser quando è pronta. Se macOS lo blocca perché scaricato da internet, lancialo dal Terminale con `bash avvia-mac.command`.
+
 Account demo: `trainer@example.com`, `cliente@example.com` e `giulia@example.com` (richiesta in attesa), password `demo-password`.
 
 Senza chiavi esterne l'app funziona: il generatore IA e gli abbonamenti risultano disattivati, le email finiscono nel log.
